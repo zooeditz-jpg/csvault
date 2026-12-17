@@ -1,0 +1,68 @@
+# csvault configuration — secrets live ONLY in .env, never here.
+
+app:
+  name: csvault
+  timezone: "America/New_York"        # audience timezone (Phase 5 uses this)
+  approval_mode: true                 # human approves via Telegram before publishing
+  autopilot: false                    # master flag for full automation
+  dry_run: false                      # true = no write actions against Instagram
+  database: "data/csvault.db"
+  output_dir: "output"
+
+llm:
+  provider: "zai"                     # "zai" | "openai" | "anthropic" | "dummy"
+  model: "glm-4.7-flash"              # any name the provider accepts
+  temperature: 0.8
+  max_tokens: 2000
+
+instagram:
+  graph_version: "v21.0"
+  ig_user_id: ""                      # numeric IG user id of the business account
+  base_url: "https://graph.facebook.com"
+  token_refresh_margin_hours: 48      # refresh if expiry is closer than this
+  token_refresh_cron: "0 4 * * *"     # daily at 04:00 app-local
+
+publishing:
+  start_frequency: 1                  # reels per day; max 2 (see Phase 5)
+  test_slots: ["08:00", "12:30", "19:30"]  # audience-local
+  video_dir: "output/videos"
+  draft_dir: "output/drafts"
+
+video:
+  width: 1080
+  height: 1920
+  fps: 30
+  min_duration: 20
+  max_duration: 40
+  disclosure_text: "Affiliate link - I may earn a commission"
+
+audio:
+  voice: "en-US-... (optional)"
+  lufs: -14
+  music_gain_db: -20
+  music_dir: "music"
+
+telegram:
+  # chat id lives in .env (TELEGRAM_CHAT_ID); token too.
+  approval_timeout_minutes: 720       # after this, an approval request goes stale
+  enabled: true                       # set false if no bot yet
+
+s3:
+  provider: "r2"                      # S3-compatible (Cloudflare R2)
+  bucket: "csvault-media"
+  region: "auto"
+  public_base: ""                     # e.g. https://pub-xxxx.r2.dev (needs trailing path logic)
+
+scheduler:
+  unit: "cron"                        # cron=APScheduler cron triggers
+
+intel:
+  seed_file: "seed.yaml"              # Phase 1: usernames you fill in
+  hashtag_rotation_days: 7
+  hashtags_per_week: 30               # hard API limit
+  lookback_weeks: 1
+  top_percent: 10
+
+placeholders:
+  # Values the user must supply before go-live; anything here is NOT invented later.
+  affiliate_link: "REPLACE_WITH_AFFILIATE_LINK"

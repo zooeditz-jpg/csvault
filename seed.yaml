@@ -1,0 +1,8 @@
+# Phase 1 seed: usernames of niche creators for Business Discovery.
+# Fill with PUBLIC business/creator accounts in the Claude / AI productivity niche.
+usernames: []
+  # - somecreator
+  # - anothercreator
+
+# Optional: extra hashtags beyond the rotation list in config.
+extra_hashtags: []
