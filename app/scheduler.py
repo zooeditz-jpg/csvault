@@ -16,15 +16,11 @@ from app.core.log import log
 
 
 def refresh_instagram_token() -> str | None:
-    """Daily: refresh the long-lived IG token if within margin of expiry.
-
-    The exchange endpoint is hit only when a known expiry is close, because
-    each exchange starts a fresh 60-day window and providers rate-limit it.
-    """
+    """Daily: refresh the long-lived IG token if close to expiry."""
     guard("refresh_instagram_token")
     from app.core.instagram import InstagramClient
     client = InstagramClient()
-        try:
+    try:
         info = client.debug_token()
         if not info.valid:
             raise RuntimeError("IG token is invalid; generate a new one")
@@ -46,17 +42,6 @@ def refresh_instagram_token() -> str | None:
         log.error("token refresh failed: %s", e)
         raise
     return None
-
-
-def build_scheduler() -> BlockingScheduler:
-    sched = BlockingScheduler(timezone=settings.app.timezone)
-    # parse "0 4 * * *" style into hour/minute
-    parts = settings.instagram.token_refresh_cron.split()
-    sched.add_job(
-        refresh_instagram_token, CronTrigger(hour=int(parts[1]), minute=int(parts[0])),
-        id="refresh_instagram_token", max_instances=1, coalesce=True)
-    return sched
-
 
 def run_once() -> None:
     """Run every registered job exactly once, then exit.
