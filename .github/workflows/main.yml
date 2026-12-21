@@ -30,6 +30,8 @@ jobs:
         run: |
           cat > .env <<'EOF'
           IG_LONG_TOKEN=${{ secrets.IG_LONG_TOKEN }}
+          IG_APP_ID=${{ secrets.IG_APP_ID }}
+          IG_APP_SECRET=${{ secrets.IG_APP_SECRET }}
           IG_USER_ID=${{ secrets.IG_USER_ID }}
           TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID=${{ secrets.TELEGRAM_CHAT_ID }}
