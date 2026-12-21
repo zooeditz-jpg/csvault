@@ -24,20 +24,22 @@ def refresh_instagram_token() -> str | None:
     guard("refresh_instagram_token")
     from app.core.instagram import InstagramClient
     client = InstagramClient()
-    try:
+        try:
         info = client.debug_token()
-        if info.valid and info.expires_at is not None:
-            import datetime as dt
-            hours_left = (info.expires_at - dt.datetime.now(dt.timezone.utc)).total_seconds() / 3600
-            log.info("IG token valid, %.1f h left", hours_left)
-            if hours_left < settings.instagram.token_refresh_margin_hours:
-                new = client.refresh_long_lived_token()
-                log.info("IG token refreshed (new length %d)", len(new or ""))
-                return new
-        else:
-            # No expiry info: refresh anyway (idempotent, resets 60-day clock).
+        if not info.valid:
+            raise RuntimeError("IG token is invalid; generate a new one")
+
+        if info.expires_at is None or info.expires_at.timestamp() == 0:
+            log.info("IG token valid, no expiry reported; skipping refresh")
+            return None
+
+        import datetime as dt
+        hours_left = (info.expires_at - dt.datetime.now(dt.timezone.utc)).total_seconds() / 3600
+        log.info("IG token valid, %.1f h left", hours_left)
+
+        if hours_left < settings.instagram.token_refresh_margin_hours:
             new = client.refresh_long_lived_token()
-            log.info("IG token refreshed blindly (expiry unknown)")
+            log.info("IG token refreshed (new length %d)", len(new or ""))
             return new
     except Exception as e:  # noqa: BLE001 - log + re-raise for scheduler
         log_event("token.refresh_failed", {"error": str(e)}, ok=False)
