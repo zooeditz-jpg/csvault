@@ -6,3 +6,13 @@ usernames: []
 
 # Optional: extra hashtags beyond the rotation list in config.
 extra_hashtags: []
+# Videos may ONLY state these facts about the product.
+approved_claims:
+  - "Claude Skill Vault includes 25 ready-made Claude skills."
+  - "Each skill comes with a PDF guide and a real example."
+  - "Skills cover digital products, faceless content and client work."
+  - "It is a one-time payment of 5 US dollars."
+  - "It requires a paid Claude plan with Skills enabled, or Claude Code."
+  - "It includes PLR rights, with licence conditions."
+  - "The sales page lists a 30-day money-back guarantee."
+  - "It is an independent product, not made or endorsed by Anthropic."
