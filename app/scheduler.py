@@ -42,6 +42,15 @@ def refresh_instagram_token() -> str | None:
         log.error("token refresh failed: %s", e)
         raise
     return None
+    
+def send_draft() -> None:
+    """Write one script and send it to Telegram for review."""
+    guard("send_draft")
+    from app.core.script import write_script
+    from app.core.telegram import send
+    draft = write_script()
+    send("NEW DRAFT (not posted)\n\n" + draft["caption"])
+    log.info("draft sent to Telegram")
 
 def run_once() -> None:
     """Run every registered job exactly once, then exit.
@@ -49,7 +58,7 @@ def run_once() -> None:
     Used by CI / GitHub Actions, where a long-lived blocking scheduler
     makes no sense (a job that never ends burns runner minutes).
     """
-    for fn in (refresh_instagram_token,):
+    for fn in (refresh_instagram_token, send_draft):
         try:
             fn()
         except Exception as e:  # noqa: BLE001 - log and continue with next job
