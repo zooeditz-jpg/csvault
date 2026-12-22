@@ -5,7 +5,7 @@ app:
   timezone: "America/New_York"        # audience timezone (Phase 5 uses this)
   approval_mode: true                 # human approves via Telegram before publishing
   autopilot: false                    # master flag for full automation
-  dry_run: false                      # true = no write actions against Instagram
+  dry_run: true                      # true = no write actions against Instagram
   database: "data/csvault.db"
   output_dir: "output"
 
