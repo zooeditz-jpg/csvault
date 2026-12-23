@@ -1,55 +1,215 @@
-"""Turns a draft into a vertical video and sends it to Telegram."""
+"""Animated reel with voiceover. Skill shown changes every day."""
 from __future__ import annotations
 
-import html
+import asyncio
+import datetime as dt
+import math
 import subprocess
+import textwrap
 from pathlib import Path
 
 import httpx
 import yaml
-from playwright.sync_api import sync_playwright
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from app.core.telegram import _env
 
+W, H, FPS = 720, 1280, 30
+VOICE = "en-US-AndrewNeural"
+HOOK = ""
+# name, request, result (all from the sales page examples)
+SKILLS = [
+    ("Brand Kit", "Make a brand kit for my candle shop.", "6-page brand kit"),
+    ("Ebook", "Make a short ebook about meal prep for busy people.", "12-page ebook"),
+    ("Thumbnails", "Make 3 thumbnails for my plant video.", "3 thumbnails"),
+    ("Cafe Menu", "Turn our list into a warm, vintage cafe menu.", "2-sided menu"),
+    ("Picture Book", "Write a bedtime picture book for ages 3 to 6.", "14-page picture book"),
+    ("Pinterest Pins", "Make 10 pins for my ebook.", "10 pins"),
+]
+SKILL = SKILLS[0]
+
+
+def font(s, b=True):
+    name = "Poppins-Bold.ttf" if b else "Poppins-Regular.ttf"
+    path = Path("output/fonts") / name
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        r = httpx.get("https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/" + name,
+                      timeout=60)
+        r.raise_for_status()
+        path.write_bytes(r.content)
+    return ImageFont.truetype(str(path), s)
+
+
+TEAL=(70,214,208);WHITE=(245,245,248);GREY=(130,132,142);RED=(230,80,110);CARD=(30,31,38)
+glow=Image.new("RGB",(W,H),(6,6,9))
+ImageDraw.Draw(glow).ellipse([60,120,660,860],fill=(38,40,50))
+BG=glow.filter(ImageFilter.GaussianBlur(160))
+def ease(x): x=min(max(x,0),1); return 1-(1-x)**3
+def pop(x): x=min(max(x,0),1); c=1.7; return 1+(c+1)*(x-1)**3+c*(x-1)**2
+def text(d,xy,s,size,col=WHITE,b=True,a="mm"): d.text(xy,s,font=font(size,b),fill=col,anchor=a)
+def layer(): return Image.new("RGBA",(W,H),(0,0,0,0))
+def card(d,box,fill=CARD,out=(62,64,76),r=22): d.rounded_rectangle(box,r,fill=fill,outline=out,width=2)
+def place(base,l,scale=1.0,dy=0,alpha=1.0,angle=0):
+    if alpha<=0 or scale<=0.05: return
+    if angle: l=l.rotate(angle,resample=Image.BICUBIC,center=(W/2,620))
+    if scale!=1:
+        s=l.resize((int(W*scale),int(H*scale)),Image.BICUBIC); l=layer()
+        l.paste(s,(int((W-s.width)/2),int(620*(1-scale))))
+    if dy: n=layer(); n.paste(l,(0,int(dy))); l=n
+    if alpha<1: l.putalpha(l.getchannel("A").point(lambda v:int(v*alpha)))
+    base.paste(l,(0,0),l)
+def title(img,s,t,y=250,col=WHITE,size=58):
+    l=layer(); text(ImageDraw.Draw(l),(W/2,y),s,size,col)
+    place(img,l,dy=40*(1-ease(t/.35)),alpha=ease(t/.3))
+def caption(img,s,t,dur):
+    words=s.split(); d=ImageDraw.Draw(img); f=font(34)
+    i=min(int(t/(dur*.75)*len(words)),len(words)-1)
+    start=(i//4)*4; chunk=words[start:start+4]
+    x=(W-d.textlength(" ".join(chunk),font=f))/2
+    for k,w in enumerate(chunk):
+        d.text((x,1040),w,font=f,fill=TEAL if start+k==i else (WHITE if start+k<i else GREY),anchor="lm")
+        x+=d.textlength(w+" ",font=f)
+def typed(s,t,speed): return s[:max(0,int(t*speed))]
+
+def s1(img,t):
+    for i,line in enumerate(textwrap.wrap(HOOK,20)[:4]): title(img,line,t-i*.1,150+i*65,TEAL if i else WHITE,46)
+    l=layer(); d=ImageDraw.Draw(l); card(d,[60,450,660,800])
+    lines=["Act as an expert designer and","create a brand identity for my","business. Include colors, fonts,","tone of voice, and also make","sure that it looks premium and..."]
+    n=int(t*55)
+    for i,s in enumerate(lines):
+        text(d,(95,500+i*55),s[:max(0,n)],28,GREY,False,"lm"); n-=len(s)
+    place(img,l,scale=.6+.4*pop(t/.5),angle=2*math.sin(t*1.5))
+def s2(img,t):
+    title(img,"And you get...",t,250)
+    l=layer(); d=ImageDraw.Draw(l); card(d,[80,360,640,930])
+    off=(t*260)%48
+    for i in range(12):
+        y=390+i*48-off
+        if 380<y<900: d.rounded_rectangle([115,y,115+[490,420,460,300][(i+int(t*260//48))%4],y+18],9,fill=(72,74,86))
+    place(img,l,scale=.7+.3*pop(t/.4))
+    if t>1.1:
+        l=layer(); d=ImageDraw.Draw(l); card(d,[120,580,600,700],(120,28,52),RED)
+        text(d,(360,640),"A WALL OF TEXT",44)
+        place(img,l,scale=2-pop((t-1.1)/.35),angle=-6,alpha=ease((t-1.1)/.15))
+def s3(img,t):
+    title(img,"Try a Skill instead",t,250,TEAL)
+    l=layer(); d=ImageDraw.Draw(l); card(d,[50,520,670,740],r=34)
+    text(d,(90,565),"You type",24,GREY,False,"lm")
+    n=int(max(0,t-.5)*26)
+    for i,line in enumerate(textwrap.wrap(SKILL[1],24)[:3]):
+        text(d,(90,620+i*44),line[:max(0,n)],34,a="lm"); n-=len(line)+1
+    if t>2.8:
+        d.ellipse([580,650,650,720],fill=TEAL); d.polygon([(615,665),(600,690),(630,690)],fill=(8,20,20))
+    place(img,l,scale=.7+.3*pop(t/.45),angle=1.5*math.sin(t*1.8))
+def s4(img,t):
+    title(img,"One request.",t,200); title(img,"A finished file.",t-.2,275,TEAL,62)
+    l=layer(); d=ImageDraw.Draw(l); card(d,[130,380,590,900],(240,240,244),r=20)
+    d.rounded_rectangle([165,420,285,560],16,fill=(225,70,85)); text(d,(225,490),"PNG" if SKILL[0] in ("Thumbnails", "Pinterest Pins") else "PDF",36)
+    text(d,(165,625),SKILL[0],44,(20,20,28),a="lm")
+    text(d,(165,685),SKILL[2],28,(100,100,112),False,"lm")
+    for i,w in enumerate([390,330,360]):
+        d.rounded_rectangle([165,740+i*40,165+w*ease((t-.4-i*.2)/.5)+2,756+i*40],8,fill=(196,198,208))
+    place(img,l,scale=pop(t/.55),angle=-3+3*ease(t/1))
+    if t>1.3:
+        l=layer(); d=ImageDraw.Draw(l); card(d,[180,925,540,985],(18,90,88),TEAL,30); text(d,(360,955),"Made with a Skill",26)
+        place(img,l,alpha=ease((t-1.3)/.2))
+NAMES=["Ebook Builder","Printable Planner","Workbook Maker","Lead Magnet","Thumbnail Concepts","Pinterest Pins","Menu Designer","Resume Makeover","Brand Kit"]
+def s5(img,t):
+    n=max(1,int(25*ease(t/1.8)))
+    l=layer(); text(ImageDraw.Draw(l),(W/2,250),str(n),170,TEAL); place(img,l,scale=1)
+    title(img,"Claude Skills",t,385)
+    d=ImageDraw.Draw(img)
+    for i in range(n):
+        x,y=170+(i%5)*95,470+(i//5)*78
+        card(d,[x-38,y-30,x+38,y+30],(22,78,80),TEAL,12); text(d,(x,y),str(i+1),24)
+    s=NAMES[int(t*3)%len(NAMES)]
+    card(d,[140,875,580,950],r=36); text(d,(360,912),s,32)
+def s6(img,t):
+    title(img,"All 25 for",t,330)
+    l=layer(); text(ImageDraw.Draw(l),(W/2,560),"$5",300,TEAL); place(img,l,scale=pop(t/.5))
+    title(img,"one-time payment",t-.5,760,size=44)
+    title(img,"Needs a paid Claude plan",t-1,850,GREY,32)
+def s7(img,t):
+    title(img,"Want the link?",t,300,size=66)
+    l=layer(); d=ImageDraw.Draw(l)
+    press=1.6<t<1.85
+    card(d,[130,520,590,650],(30,140,100) if t>1.7 else (24,120,125),TEAL,65)
+    text(d,(360,585),"Link in bio",50)
+    place(img,l,scale=(.95 if press else 1)*(.7+.3*pop(t/.45))*(1+.02*math.sin(t*6)))
+    d=ImageDraw.Draw(img)
+    x,y=640-170*ease((t-.6)/1),860-250*ease((t-.6)/1)
+    d.polygon([(x,y),(x,y+52),(x+13,y+40),(x+23,y+62),(x+34,y+57),(x+24,y+36),(x+42,y+36)],fill=WHITE,outline=(0,0,0))
+    text(d,(360,760),"#ad · Affiliate link",36)
+
+def speak(text: str, path: Path) -> float:
+    import edge_tts
+    asyncio.run(edge_tts.Communicate(text, VOICE, rate="+8%").save(str(path)))
+    out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+                                   "format=duration", "-of", "csv=p=0", str(path)])
+    return float(out)
+
 
 def render(draft: dict) -> Path:
+    global HOOK, SKILL
+    HOOK = draft["hook"]
+    SKILL = SKILLS[dt.date.today().toordinal() % len(SKILLS)]
     cfg = yaml.safe_load(Path("config.yaml").read_text())["video"]
-    w, h, fps = cfg["width"], cfg["height"], cfg["fps"]
     out = Path("output/videos")
     out.mkdir(parents=True, exist_ok=True)
 
-    slides = [(draft["hook"], 4)] + [(line, 5) for line in draft["lines"]]
-    slides.append((f"Find the link in my bio.\n\n{cfg['disclosure_text']}", 5))
+    scenes = [
+        (s1, HOOK),
+        (s2, "You type a long prompt, and get a wall of text."),
+        (s3, "With a Claude skill, you just ask."),
+        (s4, f"And you get your {SKILL[2]}."),
+        (s5, "There are twenty five ready made skills."),
+        (s6, "Five dollars, one time. You need a paid Claude plan."),
+        (s7, "Get it from the link in my bio."),
+    ]
+    timed = []
+    for i, (fn, line) in enumerate(scenes):
+        mp3 = out / f"voice{i}.mp3"
+        seconds = max(speak(line, mp3) + 0.35, 2.6)
+        timed.append((fn, line, int(seconds * FPS), mp3))
+    total = sum(n for _, _, n, _ in timed) / FPS
 
-    inputs, total = [], 0
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": w, "height": h})
-        for i, (text, seconds) in enumerate(slides):
-            page.set_content(
-                "<body style='margin:0;height:100vh;display:flex;align-items:center;"
-                "justify-content:center;background:#111827;color:#fff;"
-                "font:bold 72px sans-serif;text-align:center'>"
-                "<div style='padding:100px;white-space:pre-wrap'>"
-                f"{html.escape(text)}</div></body>"
-            )
-            png = out / f"slide{i}.png"
-            page.screenshot(path=str(png))
-            inputs += ["-loop", "1", "-framerate", str(fps), "-t", str(seconds), "-i", str(png)]
-            total += seconds
-        browser.close()
+    inputs, chains = [], ""
+    for i, (_, _, n, mp3) in enumerate(timed):
+        inputs += ["-i", str(mp3)]
+        chains += f"[{i + 1}:a]aresample=44100,apad,atrim=0:{n / FPS:.4f}[a{i}];"
+    chains += "".join(f"[a{i}]" for i in range(len(timed)))
+    chains += f"concat=n={len(timed)}:v=0:a=1[voice]"
+    final = "[voice]"
+    music = sorted(Path("music").glob("*.mp3"))
+    if music:  # optional background track
+        inputs += ["-stream_loop", "-1", "-i", str(music[0])]
+        chains += (f";[{len(timed) + 1}:a]volume=0.1[bg];"
+                   "[voice][bg]amix=inputs=2:duration=first:normalize=0[mix]")
+        final = "[mix]"
 
-    n = len(slides)
-    joined = "".join(f"[{i}:v]" for i in range(n))
     video = out / "reel.mp4"
-    subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", *inputs,
-         "-f", "lavfi", "-t", str(total), "-i", "anullsrc=r=44100:cl=stereo",
-         "-filter_complex", f"{joined}concat=n={n}:v=1:a=0,format=yuv420p[v]",
-         "-map", "[v]", "-map", f"{n}:a",
-         "-c:v", "libx264", "-c:a", "aac", "-shortest", str(video)],
-        check=True,
+    proc = subprocess.Popen(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+         "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *inputs,
+         "-filter_complex", chains, "-map", "0:v", "-map", final,
+         "-vf", f"scale={cfg['width']}:{cfg['height']}",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(video)],
+        stdin=subprocess.PIPE,
     )
+    elapsed = 0.0
+    for fn, line, n, _ in timed:
+        for k in range(n):
+            t = k / FPS
+            img = BG.copy()
+            fn(img, t)
+            caption(img, line, t, n / FPS)
+            ImageDraw.Draw(img).rectangle([0, 0, W * (elapsed + t) / total, 6], fill=TEAL)
+            proc.stdin.write(img.tobytes())
+        elapsed += n / FPS
+    proc.stdin.close()
+    if proc.wait() != 0:
+        raise RuntimeError("ffmpeg failed")
     return video
 
 
