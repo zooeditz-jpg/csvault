@@ -5,17 +5,21 @@ import asyncio
 import datetime as dt
 import math
 import subprocess
+import sys
 import textwrap
+import time
 from pathlib import Path
 
 import httpx
 import yaml
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from app.core.log import log
 from app.core.telegram import _env
 
 W, H, FPS = 720, 1280, 30
 VOICE = "en-US-AndrewNeural"
+BACKUP_VOICE = "en_US-ryan-medium"
 HOOK = ""
 # name, request, result (all from the sales page examples)
 SKILLS = [
@@ -143,11 +147,34 @@ def s7(img,t):
     text(d,(360,760),"#ad · Affiliate link",36)
 
 def speak(text: str, path: Path) -> float:
+    """Online voice first; if it keeps failing, use the offline Piper voice."""
     import edge_tts
-    asyncio.run(edge_tts.Communicate(text, VOICE, rate="+8%").save(str(path)))
+    for wait in (5, 15):
+        try:
+            asyncio.run(edge_tts.Communicate(text, VOICE, rate="+8%").save(str(path)))
+            break
+        except Exception as e:  # noqa: BLE001 - service drops connections
+            log.warning("online voice failed: %s", type(e).__name__)
+            time.sleep(wait)
+    else:
+        offline_voice(text, path)
     out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
                                    "format=duration", "-of", "csv=p=0", str(path)])
     return float(out)
+
+
+def offline_voice(text: str, path: Path) -> None:
+    voices = Path("output/voices")
+    voices.mkdir(parents=True, exist_ok=True)
+    model = voices / f"{BACKUP_VOICE}.onnx"
+    if not model.exists():
+        subprocess.run([sys.executable, "-m", "piper.download_voices", BACKUP_VOICE,
+                        "--data-dir", str(voices)], check=True)
+    wav = path.with_suffix(".wav")
+    subprocess.run([sys.executable, "-m", "piper", "-m", str(model), "-f", str(wav)],
+                   input=text.encode(), check=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav), str(path)],
+                   check=True)
 
 
 def render(draft: dict) -> Path:
