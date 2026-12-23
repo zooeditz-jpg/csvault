@@ -49,8 +49,9 @@ def send_draft() -> None:
     from app.core.script import write_script
     from app.core.telegram import send
     draft = write_script()
-    send("NEW DRAFT (not posted)\n\n" + draft["caption"])
-    log.info("draft sent to Telegram")
+    from app.core.render import render, send_video
+    send_video(render(draft))
+    log.info("video sent to Telegram")
 
 def run_once() -> None:
     """Run every registered job exactly once, then exit.
