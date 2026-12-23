@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import datetime as dt
 import math
 import subprocess
@@ -20,6 +21,8 @@ from app.core.telegram import _env
 W, H, FPS = 720, 1280, 30
 VOICE = "en-US-AndrewNeural"
 BACKUP_VOICE = "en_US-ryan-medium"
+GEMINI_MODEL = "gemini-3.8-flash-tts"
+GEMINI_VOICE = "Fenrir"  # excitable; try "Puck" for upbeat
 HOOK = ""
 # name, request, result (all from the sales page examples)
 SKILLS = [
@@ -177,6 +180,52 @@ def offline_voice(text: str, path: Path) -> None:
                    check=True)
 
 
+def gemini_voice(text: str, style: str, path: Path) -> None:
+    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+           f"{GEMINI_MODEL}:generateContent")
+    body = {
+        "contents": [{"role": "user", "parts": [
+            {"text": text, "speech_metadata": {"style": style}}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"voice": GEMINI_VOICE}},
+        },
+    }
+    headers = {"x-goog-api-key": _env("GEMINI_API_KEY")}
+    for wait in (35, 65, 0):
+        r = httpx.post(url, json=body, headers=headers, timeout=120)
+        if r.status_code == 200:
+            break
+        log.warning("gemini voice HTTP %s: %s", r.status_code, r.text[:200])
+        if r.status_code not in (429, 500, 503) or not wait:
+            raise RuntimeError(f"Gemini voice HTTP {r.status_code}")
+        time.sleep(wait)
+    data = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]["data"]
+    wav = path.with_suffix(".wav")
+    wav.write_bytes(base64.b64decode(data))
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav), str(path)],
+                   check=True)
+
+
+def duration(path: Path) -> float:
+    out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+                                   "format=duration", "-of", "csv=p=0", str(path)])
+    return float(out)
+
+
+def make_voices(scenes: list, out: Path) -> list:
+    """Same voice for the whole video: if Gemini fails once, redo all with the backup."""
+    paths = [out / f"voice{i}.mp3" for i in range(len(scenes))]
+    try:
+        for (_, line, style), path in zip(scenes, paths):
+            gemini_voice(line, style, path)
+        log.info("voice: gemini")
+        return [duration(p) for p in paths]
+    except Exception as e:  # noqa: BLE001 - fall back so the day is not skipped
+        log.warning("voice: using backup (%s)", e)
+    return [speak(line, path) for (_, line, _), path in zip(scenes, paths)]
+
+
 def render(draft: dict) -> Path:
     global HOOK, SKILL
     HOOK = draft["hook"]
@@ -185,20 +234,22 @@ def render(draft: dict) -> Path:
     out = Path("output/videos")
     out.mkdir(parents=True, exist_ok=True)
 
+    curious = "curious and intriguing, like sharing a secret"
+    pitch = "high energy sales pitch, excited and confident, fast paced"
     scenes = [
-        (s1, HOOK),
-        (s2, "You type a long prompt, and get a wall of text."),
-        (s3, "With a Claude skill, you just ask."),
-        (s4, f"And you get your {SKILL[2]}."),
-        (s5, "There are twenty five ready made skills."),
-        (s6, "Five dollars, one time. You need a paid Claude plan."),
-        (s7, "Get it from the link in my bio."),
+        (s1, HOOK, curious),
+        (s2, "You type a giant prompt... and get a wall of text.", curious),
+        (s3, "But here is the twist. With a Claude Skill, you just ask!", pitch),
+        (s4, f"And there it is. Your {SKILL[2]}!", pitch),
+        (s5, "And you get twenty five of these skills!", pitch),
+        (s6, "All of them for five dollars, one time! You need a paid Claude plan.", pitch),
+        (s7, "Want it? The link is in my bio!", pitch),
     ]
+    seconds_list = make_voices(scenes, out)
     timed = []
-    for i, (fn, line) in enumerate(scenes):
-        mp3 = out / f"voice{i}.mp3"
-        seconds = max(speak(line, mp3) + 0.35, 2.6)
-        timed.append((fn, line, int(seconds * FPS), mp3))
+    for i, ((fn, line, _), length) in enumerate(zip(scenes, seconds_list)):
+        seconds = max(length + 0.25, 2.4)
+        timed.append((fn, line, int(seconds * FPS), out / f"voice{i}.mp3"))
     total = sum(n for _, _, n, _ in timed) / FPS
 
     inputs, chains = [], ""
