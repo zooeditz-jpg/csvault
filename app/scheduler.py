@@ -43,7 +43,10 @@ def refresh_instagram_token() -> str | None:
         raise
     return None
     
-def send_draft() -> None:
+    video = render(draft)
+    send_video(video)
+    from app.core.publish import approve_and_publish
+    approve_and_publish(video, draft["caption"])
     """Write one script and send it to Telegram for review."""
     guard("send_draft")
     from app.core.script import write_script
