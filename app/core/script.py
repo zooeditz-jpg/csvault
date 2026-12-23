@@ -4,6 +4,7 @@ from __future__ import annotations
 import random
 import re
 import time
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -16,15 +17,22 @@ BANNED = re.compile(
     re.I,
 )
 
-# Used when the AI service is busy
-BACKUP_HOOKS = [
-    "Still typing long prompts into Claude?",
-    "Why does AI give you walls of text?",
-    "Tired of starting from a blank chat?",
-    "Got text when you wanted a file?",
-    "Rewriting the same prompt again and again?",
-    "Does every AI answer look different?",
-    "Bought prompt packs you never open?",
+# One style per day: (instruction for the AI, backup hooks if it is busy)
+STYLES = [
+    ("a question about a common frustration when using AI",
+     ["Still typing long prompts into Claude?", "Got text when you wanted a file?"]),
+    ("a short command telling the viewer to stop a bad habit",
+     ["Stop writing giant prompts.", "Stop starting from a blank chat."]),
+    ("a curiosity gap that hints at something most people miss",
+     ["Most people use Claude the hard way.", "There is a shorter way to ask Claude."]),
+    ("a mistake the viewer may be making",
+     ["Your long prompt might be the problem.", "Saving prompts you never open again?"]),
+    ("a line starting with POV",
+     ["POV: you asked for a file, got paragraphs.", "POV: you are rewriting that prompt again."]),
+    ("a contrast between prompts and finished files",
+     ["Prompts give you text. You need files.", "Less prompting. More finished work."]),
+    ("a direct call-out to digital product sellers or freelancers",
+     ["Freelancers, still building every file by hand?", "Digital sellers, this one is for you."]),
 ]
 
 
@@ -47,14 +55,15 @@ def write_script() -> dict:
     disclosure = config["video"]["disclosure_text"]
 
     picked = random.sample(seed["approved_claims"], 3)
+    style, backups = STYLES[date.today().toordinal() % len(STYLES)]
     prompt = (
         "Write an original hook for a short Instagram reel, maximum 10 words. "
-        "Make it a question about a common frustration when using AI. "
+        f"Make it {style}. "
         "No numbers, no product claims, no money or results promises.\n"
         f"The video is about these facts: {' '.join(picked)}\n"
         'Reply only with JSON: {"hook": "..."}'
     )
-    hook = _ai_hook(prompt) or random.choice(BACKUP_HOOKS)
+    hook = _ai_hook(prompt) or random.choice(backups)
 
     caption = "\n\n".join([
         f"#ad {disclosure}",

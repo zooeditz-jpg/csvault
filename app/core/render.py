@@ -36,6 +36,18 @@ SKILLS = [
 SKILL = SKILLS[0]
 
 
+ACCENTS = [(70, 214, 208), (255, 184, 76), (167, 139, 250), (96, 205, 120), (255, 120, 150)]
+HEAD_WALL, HEAD_SKILL, HEAD_END = "And you get...", "Try a Skill instead", "Want the link?"
+
+
+def dim(colour):
+    return tuple(int(v * 0.42) for v in colour)
+
+
+def pick(options, offset=0):
+    return options[(dt.date.today().toordinal() + offset) % len(options)]
+
+
 def font(s, b=True):
     name = "Poppins-Bold.ttf" if b else "Poppins-Regular.ttf"
     path = Path("output/fonts") / name
@@ -88,7 +100,7 @@ def s1(img,t):
         text(d,(95,500+i*55),s[:max(0,n)],28,GREY,False,"lm"); n-=len(s)
     place(img,l,scale=.6+.4*pop(t/.5),angle=2*math.sin(t*1.5))
 def s2(img,t):
-    title(img,"And you get...",t,250)
+    title(img,HEAD_WALL,t,250)
     l=layer(); d=ImageDraw.Draw(l); card(d,[80,360,640,930])
     off=(t*260)%48
     for i in range(12):
@@ -100,7 +112,7 @@ def s2(img,t):
         text(d,(360,640),"A WALL OF TEXT",44)
         place(img,l,scale=2-pop((t-1.1)/.35),angle=-6,alpha=ease((t-1.1)/.15))
 def s3(img,t):
-    title(img,"Try a Skill instead",t,250,TEAL)
+    title(img,HEAD_SKILL,t,250,TEAL)
     l=layer(); d=ImageDraw.Draw(l); card(d,[50,520,670,740],r=34)
     text(d,(90,565),"You type",24,GREY,False,"lm")
     n=int(max(0,t-.5)*26)
@@ -119,7 +131,7 @@ def s4(img,t):
         d.rounded_rectangle([165,740+i*40,165+w*ease((t-.4-i*.2)/.5)+2,756+i*40],8,fill=(196,198,208))
     place(img,l,scale=pop(t/.55),angle=-3+3*ease(t/1))
     if t>1.3:
-        l=layer(); d=ImageDraw.Draw(l); card(d,[180,925,540,985],(18,90,88),TEAL,30); text(d,(360,955),"Made with a Skill",26)
+        l=layer(); d=ImageDraw.Draw(l); card(d,[180,925,540,985],dim(TEAL),TEAL,30); text(d,(360,955),"Made with a Skill",26)
         place(img,l,alpha=ease((t-1.3)/.2))
 NAMES=["Ebook Builder","Printable Planner","Workbook Maker","Lead Magnet","Thumbnail Concepts","Pinterest Pins","Menu Designer","Resume Makeover","Brand Kit"]
 def s5(img,t):
@@ -129,7 +141,7 @@ def s5(img,t):
     d=ImageDraw.Draw(img)
     for i in range(n):
         x,y=170+(i%5)*95,470+(i//5)*78
-        card(d,[x-38,y-30,x+38,y+30],(22,78,80),TEAL,12); text(d,(x,y),str(i+1),24)
+        card(d,[x-38,y-30,x+38,y+30],dim(TEAL),TEAL,12); text(d,(x,y),str(i+1),24)
     s=NAMES[int(t*3)%len(NAMES)]
     card(d,[140,875,580,950],r=36); text(d,(360,912),s,32)
 def s6(img,t):
@@ -138,10 +150,10 @@ def s6(img,t):
     title(img,"one-time payment",t-.5,760,size=44)
     title(img,"Needs a paid Claude plan",t-1,850,GREY,32)
 def s7(img,t):
-    title(img,"Want the link?",t,300,size=66)
+    title(img,HEAD_END,t,300,size=66)
     l=layer(); d=ImageDraw.Draw(l)
     press=1.6<t<1.85
-    card(d,[130,520,590,650],(30,140,100) if t>1.7 else (24,120,125),TEAL,65)
+    card(d,[130,520,590,650],dim(TEAL) if t>1.7 else dim(TEAL),TEAL,65)
     text(d,(360,585),"Link in bio",50)
     place(img,l,scale=(.95 if press else 1)*(.7+.3*pop(t/.45))*(1+.02*math.sin(t*6)))
     d=ImageDraw.Draw(img)
@@ -227,7 +239,11 @@ def make_voices(scenes: list, out: Path) -> list:
 
 
 def render(draft: dict) -> Path:
-    global HOOK, SKILL
+    global HOOK, SKILL, TEAL, HEAD_WALL, HEAD_SKILL, HEAD_END
+    TEAL = pick(ACCENTS)
+    HEAD_WALL = pick(["And you get...", "Then this happens", "The result?"])
+    HEAD_SKILL = pick(["Try a Skill instead", "Do this instead", "Just ask"], 1)
+    HEAD_END = pick(["Want the link?", "Want all 25?", "Try it yourself"], 2)
     HOOK = draft["hook"]
     SKILL = SKILLS[dt.date.today().toordinal() % len(SKILLS)]
     cfg = yaml.safe_load(Path("config.yaml").read_text())["video"]
@@ -238,12 +254,19 @@ def render(draft: dict) -> Path:
     pitch = "high energy sales pitch, excited and confident, fast paced"
     scenes = [
         (s1, HOOK, curious),
-        (s2, "You type a giant prompt... and get a wall of text.", curious),
-        (s3, "But here is the twist. With a Claude Skill, you just ask!", pitch),
-        (s4, f"And there it is. Your {SKILL[2]}!", pitch),
-        (s5, "And you get twenty five of these skills!", pitch),
+        (s2, pick(["You type a giant prompt... and get a wall of text.",
+               "All that typing... and you get paragraphs.",
+               "You wanted a file... you got an essay."]), curious),
+        (s3, pick(["But here is the twist. With a Claude Skill, you just ask!",
+               "Now watch. One simple request, with a Claude Skill.",
+               "There is an easier way. Use a Claude Skill!"], 1), pitch),
+        (s4, pick([f"And there it is. Your {SKILL[2]}!", f"Done! Your {SKILL[2]}.",
+               f"Just like that. Your {SKILL[2]}!"]), pitch),
+        (s5, pick(["And you get twenty five of these skills!",
+               "That is just one. There are twenty five!"]), pitch),
         (s6, "All of them for five dollars, one time! You need a paid Claude plan.", pitch),
-        (s7, "Want it? The link is in my bio!", pitch),
+        (s7, pick(["Want it? The link is in my bio!",
+               "Grab it from the link in my bio!"]), pitch),
     ]
     seconds_list = make_voices(scenes, out)
     timed = []
