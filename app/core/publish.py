@@ -1,4 +1,4 @@
-"""Asks for approval on Telegram, then posts the reel with the official IG Graph API."""
+"""Telegram approval (reply YES to the video) and posting with the official IG Graph API."""
 from __future__ import annotations
 
 import time
@@ -7,11 +7,10 @@ from pathlib import Path
 import httpx
 import yaml
 
+from app.core.db import init_db
 from app.core.kill import guard
 from app.core.log import log
 from app.core.telegram import _env, send
-
-WAIT_MINUTES = 30
 
 
 def _telegram(method: str, **params) -> object:
@@ -23,31 +22,6 @@ def _telegram(method: str, **params) -> object:
     if r.status_code != 200:
         raise RuntimeError(f"Telegram HTTP {r.status_code}")
     return r.json()["result"]
-
-
-def wait_for_yes() -> bool:
-    chat = str(_env("TELEGRAM_CHAT_ID"))
-    asked = _telegram("sendMessage", chat_id=chat,
-                      text=f"Post this reel? Reply YES or NO within {WAIT_MINUTES} minutes.")
-    offset, end = 0, time.time() + WAIT_MINUTES * 60
-    while time.time() < end:
-        try:
-            updates = _telegram("getUpdates", offset=offset, timeout=30)
-        except RuntimeError as e:
-            log.warning("approval check failed: %s", e)
-            time.sleep(10)
-            continue
-        for u in updates:
-            offset = u["update_id"] + 1
-            m = u.get("message") or {}
-            if (str(m.get("chat", {}).get("id")) != chat
-                    or m.get("message_id", 0) <= asked["message_id"]):
-                continue
-            answer = m.get("text", "").strip().upper()
-            if answer in ("YES", "NO"):
-                _telegram("getUpdates", offset=offset, timeout=0)
-                return answer == "YES"
-    return False
 
 
 def _check(r: httpx.Response) -> dict:
@@ -88,17 +62,67 @@ def post_reel(video: Path, caption: str) -> str:
 
 
 def approve_and_publish(video: Path, caption: str) -> None:
+    """Daily run: send the video and finish. Approval is handled later."""
     guard("publish_reel")
-    if not wait_for_yes():
-        send("Skipped. Nothing was posted.")
-        return
-    if yaml.safe_load(Path("config.yaml").read_text())["app"].get("dry_run", True):
-        send("Approved. Test mode is ON, so nothing was posted.")
-        return
+    url = f"https://api.telegram.org/bot{_env('TELEGRAM_BOT_TOKEN')}/sendVideo"
     try:
-        media_id = post_reel(video, caption)
-    except Exception as e:
-        send(f"Posting FAILED: {str(e)[:500]}")
-        raise
-    log.info("reel published: %s", media_id)
-    send("Posted to Instagram.")
+        with video.open("rb") as f:
+            r = httpx.post(url, data={"chat_id": _env("TELEGRAM_CHAT_ID"), "caption": caption[:1024]},
+                           files={"video": f}, timeout=300)
+    except httpx.HTTPError as e:
+        raise RuntimeError(f"Telegram upload failed: {type(e).__name__}") from None
+    if r.status_code != 200:
+        raise RuntimeError(f"Telegram HTTP {r.status_code}")
+    send("To post: swipe on the video above and reply YES (or NO). You have 24 hours.")
+
+
+def _download(file_id: str) -> Path:
+    info = _telegram("getFile", file_id=file_id)
+    r = httpx.get(f"https://api.telegram.org/file/bot{_env('TELEGRAM_BOT_TOKEN')}/{info['file_path']}",
+                  timeout=300)
+    if r.status_code != 200:
+        raise RuntimeError(f"Video download HTTP {r.status_code}")
+    path = Path("output/videos/approved.mp4")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(r.content)
+    return path
+
+
+def check_replies() -> None:
+    """Post every video the owner replied YES to since the last check."""
+    chat = str(_env("TELEGRAM_CHAT_ID"))
+    done = set()
+    for u in _telegram("getUpdates", timeout=0):
+        # mark as read first, so a crash can never post the same reply twice
+        _telegram("getUpdates", offset=u["update_id"] + 1, limit=1, timeout=0)
+        m = u.get("message") or {}
+        answer = m.get("text", "").strip().upper()
+        if str(m.get("chat", {}).get("id")) != chat or answer not in ("YES", "NO"):
+            continue
+        original = m.get("reply_to_message") or {}
+        if "video" not in original:
+            send("Please reply to the video itself: swipe on it, then type YES or NO.")
+            continue
+        key = original["video"]["file_unique_id"]
+        if key in done:
+            continue
+        done.add(key)
+        if answer == "NO":
+            send("Skipped. Nothing was posted.")
+            continue
+        if yaml.safe_load(Path("config.yaml").read_text())["app"].get("dry_run", True):
+            send("Approved. Test mode is ON, so nothing was posted.")
+            continue
+        try:
+            guard("publish_reel")
+            media_id = post_reel(_download(original["video"]["file_id"]), original.get("caption", ""))
+            log.info("reel published: %s", media_id)
+            send("Posted to Instagram.")
+        except Exception as e:  # noqa: BLE001 - tell the owner, continue with others
+            log.error("publish failed: %s", type(e).__name__)
+            send(f"Posting FAILED ({type(e).__name__}). Reply YES to the video again to retry.")
+
+
+if __name__ == "__main__":
+    init_db()
+    check_replies()
