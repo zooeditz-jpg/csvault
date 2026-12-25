@@ -1,0 +1,41 @@
+name: post approved reel
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */2 * * *"
+
+concurrency:
+  group: approve
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Write .env from secrets
+        run: |
+          cat > .env <<'EOF'
+          IG_LONG_TOKEN=${{ secrets.IG_LONG_TOKEN }}
+          IG_APP_ID=${{ secrets.IG_APP_ID }}
+          IG_APP_SECRET=${{ secrets.IG_APP_SECRET }}
+          IG_USER_ID=${{ secrets.IG_USER_ID }}
+          TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID=${{ secrets.TELEGRAM_CHAT_ID }}
+          AFFILIATE_LINK=${{ secrets.AFFILIATE_LINK }}
+          S3_ACCESS_KEY_ID=${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY=${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_ENDPOINT=${{ secrets.S3_ENDPOINT }}
+          LLM_API_KEY=${{ secrets.LLM_API_KEY }}
+          EOF
+
+      - run: python -m app.core.publish
