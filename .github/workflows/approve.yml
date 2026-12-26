@@ -8,6 +8,9 @@ on:
 concurrency:
   group: approve
 
+permissions:
+  contents: write
+
 jobs:
   post:
     runs-on: ubuntu-latest
@@ -36,6 +39,22 @@ jobs:
           S3_SECRET_ACCESS_KEY=${{ secrets.S3_SECRET_ACCESS_KEY }}
           S3_ENDPOINT=${{ secrets.S3_ENDPOINT }}
           LLM_API_KEY=${{ secrets.LLM_API_KEY }}
+          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
           EOF
 
-      - run: python -m app.core.publish
+      - name: Self-test
+        run: python -m app.core.state
+
+      - name: Post approved videos
+        if: hashFiles('STOP') == ''
+        run: python -m app.core.publish
+
+      - name: Save history
+        if: always()
+        run: |
+          if [ -f state/history.json ]; then
+            git config user.name "csvault-bot"
+            git config user.email "csvault-bot@users.noreply.github.com"
+            git add -f state/history.json
+            git diff --cached --quiet || { git commit -m "update history" && git pull --rebase --autostash && git push; }
+          fi
