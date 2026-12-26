@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import yaml
 
+from app.core import state
 from app.core.db import init_db
 from app.core.kill import guard
 from app.core.log import log
@@ -110,12 +111,19 @@ def check_replies() -> None:
         if answer == "NO":
             send("Skipped. Nothing was posted.")
             continue
+        if state.already_posted(key):
+            send("That video was already posted. Skipped.")
+            continue
+        if not original.get("caption", "").startswith("#ad"):
+            send("Not posted: this copy has no #ad caption. Reply to the captioned video.")
+            continue
         if yaml.safe_load(Path("config.yaml").read_text())["app"].get("dry_run", True):
             send("Approved. Test mode is ON, so nothing was posted.")
             continue
         try:
             guard("publish_reel")
             media_id = post_reel(_download(original["video"]["file_id"]), original.get("caption", ""))
+            state.record(key, media_id, original["caption"])
             log.info("reel published: %s", media_id)
             send("Posted to Instagram.")
         except Exception as e:  # noqa: BLE001 - tell the owner, continue with others
