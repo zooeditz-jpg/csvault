@@ -49,5 +49,5 @@ jobs:
           python scripts/cli.py health || echo "::warning::secrets missing"
 
       - name: Run daily jobs once
+        if: hashFiles('STOP') == ''
         run: python -m app.scheduler --once
-        continue-on-error: true
