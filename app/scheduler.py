@@ -42,15 +42,11 @@ def send_draft() -> None:
     """Write a script, make the video, ask for approval, publish."""
     guard("send_draft")
     from app.core.publish import approve_and_publish
-    from app.core.render import render, send_video
+    from app.core.render import render
     from app.core.script import write_script
-    from app.core.telegram import send
 
     draft = write_script()
-    send("NEW DRAFT (not posted)\n\n" + draft["caption"])
     video = render(draft)
-    send_video(video)
-    log.info("video sent to Telegram")
     approve_and_publish(video, draft["caption"])
 
 
