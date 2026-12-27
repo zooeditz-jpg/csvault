@@ -93,7 +93,14 @@ def check_replies() -> None:
     """Post every video the owner replied YES to since the last check."""
     chat = str(_env("TELEGRAM_CHAT_ID"))
     done = set()
-    for u in _telegram("getUpdates", timeout=0):
+    updates = _telegram("getUpdates", timeout=0)
+    print(f"Replies waiting: {len(updates)}", flush=True)
+    for u in updates:
+        msg = u.get("message") or {}
+        replied = msg.get("reply_to_message") or {}
+        print(f"- text={msg.get('text', '')[:10]!r} same_chat={str(msg.get('chat', {}).get('id')) == chat} "
+              f"on_video={'video' in replied} has_ad_caption={replied.get('caption', '').startswith('#ad')}",
+              flush=True)
         # mark as read first, so a crash can never post the same reply twice
         _telegram("getUpdates", offset=u["update_id"] + 1, limit=1, timeout=0)
         m = u.get("message") or {}
